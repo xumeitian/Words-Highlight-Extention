@@ -91,11 +91,15 @@
 
 ## 二、安装
 
-### 2.1 从商店安装
+### 2.1 直接下载已构建的扩展包（推荐）
+
+仓库里的 [dist/highlight-new-words-pdf-extension.zip](./dist/highlight-new-words-pdf-extension.zip) 是已构建、可直接安装的扩展包（版本 3.2.0）。下载解压后，按下面 2.3 的步骤加载解压目录即可，不需要 Node.js，也不需要自己构建。
+
+### 2.2 从商店安装
 
 扩展正在提交 Chrome 网上应用店和 Microsoft Edge 加载项，上架后这里会补上链接。Edge for Android 可以从 Edge 加载项安装。
 
-### 2.2 从源码安装
+### 2.3 从源码安装
 
 需要 Node.js 和 npm（当前开发环境为 Node.js 24）。
 
