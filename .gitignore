@@ -1,0 +1,14 @@
+.idea/
+node_modules/
+.output/
+.wxt/
+*.log
+stats.html
+.vscode
+.cache/
+
+# raw 为截图原始素材，可由 store/scripts 重新生成
+store/images/raw/
+
+# 本地浏览器测试配置目录
+.chrome-test-profile/

@@ -1,0 +1,36 @@
+{
+  "name": "highlight-new-words-pdf",
+  "description": "有道/欧路生词本与分级词书网页及 PDF 高亮扩展",
+  "private": true,
+  "version": "3.2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "zip": "wxt zip",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "qa:shot": "node scripts/qa/shot.mjs",
+    "qa:reading": "node scripts/qa/reading.mjs",
+    "postinstall": "wxt prepare",
+    "build:firefox": "wxt build -b firefox",
+    "pack:crx": "wxt build && node scripts/pack-crx.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.3",
+    "@wxt-dev/module-vue": "^1.0.3",
+    "csv-parse": "^7.0.3",
+    "jsdom": "^30.1.1",
+    "playwright": "^1.63.0",
+    "typescript": "~5.9",
+    "vitest": "^5.0.3",
+    "vue-tsc": "^3.3.11",
+    "wxt": "^0.21.4"
+  },
+  "dependencies": {
+    "compromise": "^14.18.0",
+    "pdfjs-dist": "^6.5.438",
+    "vue": "^3.5.43"
+  }
+}

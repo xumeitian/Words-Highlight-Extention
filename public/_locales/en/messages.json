@@ -1,0 +1,10 @@
+{
+  "appName": {
+    "message": "Highlight New Words: Web & PDF English Reading",
+    "description": "The title of the application, displayed in the web store."
+  },
+  "appDesc": {
+    "message": "Read English web pages and PDFs with word highlights, Chinese glosses, word-prefix emphasis and grammar cues. Custom themes, vocabulary books and YouTube captions.",
+    "description": "The description of the application, displayed in the web store."
+  }
+}

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PDF 生词高亮阅读器</title>
+    <meta name="manifest.open_in_tab" content="true" />
+  </head>
+  <body>
+    <div class="hnw-pdf-chrome pdf-shell">
+      <header class="pdf-toolbar">
+        <div class="pdf-brand">
+          <span class="pdf-badge">生词高亮</span>
+          <span id="pdf-title" class="pdf-title" title="">PDF 阅读器</span>
+          <span id="pdf-status" class="pdf-status"></span>
+        </div>
+        <div class="pdf-controls">
+          <button id="pdf-open" class="pdf-btn" type="button" title="选择本地 PDF 文件">打开本地 PDF</button>
+          <span class="pdf-divider"></span>
+          <button id="pdf-zoom-out" class="pdf-btn icon" type="button" title="缩小">−</button>
+          <button id="pdf-zoom-reset" class="pdf-btn zoom" type="button" title="重置缩放">100%</button>
+          <button id="pdf-zoom-in" class="pdf-btn icon" type="button" title="放大">+</button>
+          <button id="pdf-fit" class="pdf-btn" type="button" title="适应宽度">适应宽度</button>
+          <span class="pdf-divider"></span>
+          <button id="pdf-original" class="pdf-btn" type="button" title="在浏览器原生查看器打开">原始 PDF</button>
+          <button id="pdf-settings" class="pdf-btn" type="button" title="扩展设置">设置</button>
+        </div>
+      </header>
+      <input id="pdf-file" type="file" accept="application/pdf,.pdf" hidden />
+      <div id="pdf-banner" class="pdf-banner" hidden></div>
+    </div>
+
+    <main id="pdf-scroll" class="pdf-scroll">
+      <div id="pdf-pages" class="pdf-pages"></div>
+      <div id="pdf-empty" class="hnw-pdf-chrome pdf-empty" hidden>
+        <div class="pdf-empty-card">
+          <h1>用生词高亮阅读 PDF</h1>
+          <p>打开浏览器中的 PDF 会自动进入这里；也可以直接把 PDF 拖进来，或选择本地文件。</p>
+          <div class="pdf-empty-actions">
+            <button id="pdf-empty-open" class="pdf-btn primary" type="button">选择本地 PDF</button>
+            <button id="pdf-empty-settings" class="pdf-btn" type="button">扩展设置</button>
+          </div>
+          <p class="pdf-empty-tip">提示：若要直接读取磁盘上的 <code>file://</code> PDF，可在扩展详情页开启“允许访问文件 URL”；否则用上面的按钮选文件即可。</p>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

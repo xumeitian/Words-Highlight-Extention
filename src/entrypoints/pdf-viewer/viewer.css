@@ -1,0 +1,152 @@
+/* PDF 生词高亮阅读器外壳样式（工具栏本身由站点跳过规则排除高亮扫描） */
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+body { background: #525659; color: #1f2328; display: flex; flex-direction: column; }
+
+.pdf-shell { flex: 0 0 auto; z-index: 10; }
+.pdf-toolbar {
+  min-height: 52px;
+  padding: 8px 14px;
+  background: #1e2430;
+  color: #f3f5f8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.pdf-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pdf-badge {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #1f2328;
+}
+.pdf-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46vw; }
+.pdf-status { font-size: 12px; color: #a7b4c6; white-space: nowrap; }
+.pdf-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pdf-divider { width: 1px; height: 18px; background: #3b4658; margin: 0 4px; }
+.pdf-btn {
+  appearance: none;
+  border: 1px solid #3b4658;
+  background: #2a3242;
+  color: #f3f5f8;
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.pdf-btn:hover { background: #384357; }
+.pdf-btn:active { transform: translateY(1px); }
+.pdf-btn.icon { min-width: 30px; padding: 5px 8px; font-size: 15px; font-weight: 600; }
+.pdf-btn.zoom { min-width: 56px; font-variant-numeric: tabular-nums; }
+.pdf-btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+.pdf-btn.primary:hover { background: #1d4ed8; }
+.pdf-btn[disabled] { opacity: .45; cursor: default; }
+
+.pdf-banner {
+  padding: 9px 16px;
+  background: #fff4d6;
+  color: #6b4700;
+  font-size: 12px;
+  border-bottom: 1px solid #f2d999;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pdf-banner[hidden] { display: none; }
+.pdf-banner button {
+  border: 0; background: transparent; color: inherit; font-size: 12px; cursor: pointer; padding: 2px 4px; text-decoration: underline;
+}
+
+.pdf-scroll {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 20px 16px 64px;
+  scroll-behavior: auto;
+}
+.pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 18px; }
+.pdf-page {
+  position: relative;
+  background: #fff;
+  box-shadow: 0 2px 14px rgba(0, 0, 0, .32);
+  overflow: visible;
+}
+.pdf-page canvas { display: block; }
+.pdf-page .textLayer {
+  --total-scale-factor: 1;
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  z-index: 1;
+}
+.pdf-page hnw-mark { position: relative; }
+.pdf-page hnw-tr { pointer-events: none; }
+
+.pdf-empty { display: flex; align-items: center; justify-content: center; min-height: 60vh; }
+.pdf-empty[hidden] { display: none; }
+.pdf-empty-card {
+  max-width: 480px;
+  padding: 28px 30px;
+  border-radius: 16px;
+  background: #fff;
+  color: #1f2328;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .28);
+  text-align: center;
+}
+.pdf-empty-card h1 { margin: 0 0 10px; font-size: 20px; }
+.pdf-empty-card p { margin: 0 0 14px; font-size: 13px; line-height: 1.7; color: #4b5563; }
+.pdf-empty-actions { display: flex; gap: 10px; justify-content: center; margin-bottom: 12px; }
+.pdf-empty-actions .pdf-btn { background: #2a3242; }
+.pdf-empty-actions .pdf-btn.primary { background: #2563eb; border-color: #2563eb; }
+.pdf-empty-tip { font-size: 12px !important; color: #6b7280 !important; margin-bottom: 0 !important; }
+.pdf-empty code { background: #f3f4f6; padding: 1px 4px; border-radius: 4px; font-size: 11px; }
+
+/* PDF.js TextLayer 关键样式（精简自 pdfjs-dist/web/pdf_viewer.css，避免引入整个查看器 UI） */
+.textLayer {
+  color-scheme: only light;
+  text-align: initial;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* Windows 上 CSS 的 sans-serif 会解析成 Segoe UI，而 PDF.js 测量宽度时按 Arial 计算；
+   不锁定时文本层会比 canvas 宽约 8%，高亮背景逐字右移。仅覆盖标准字体，不改动嵌入字体。 */
+.textLayer span[style*="font-family: sans-serif"] { font-family: Arial, Helvetica, sans-serif !important; }
+.textLayer span[style*="font-family: monospace"] { font-family: "Courier New", monospace !important; }
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.textLayer .markedContent { display: contents; }
+.textLayer span[role="img"] { -webkit-user-select: none; user-select: none; cursor: default; }
+.textLayer ::selection { background: rgba(0, 0, 255, .25); color: transparent; }
