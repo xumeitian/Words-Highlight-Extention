@@ -140,11 +140,13 @@ try {
     canvas: document.querySelectorAll('.pdf-page canvas').length,
     textSpans: document.querySelectorAll('.textLayer span').length,
     marks: document.querySelectorAll('hnw-mark').length,
+    overlayMarks: document.querySelectorAll('.hnw-pdf-overlay > div').length,
     lemmas: [...new Set([...document.querySelectorAll('hnw-mark')].map((m) => m.getAttribute('data-lemma')))].slice(0, 20),
     status: document.getElementById('pdf-status')?.textContent,
   }));
   console.log('渲染与高亮统计:', JSON.stringify(stats, null, 2));
   if (stats.marks === 0) throw new Error('PDF 文本层中未生成任何生词高亮');
+  if (stats.overlayMarks !== stats.marks) throw new Error('几何高亮覆盖层未与生词标记一一对应');
 
   // 悬停生词应打开原插件的释义卡片
   await page.locator('hnw-mark').first().hover();

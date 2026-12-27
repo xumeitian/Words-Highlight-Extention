@@ -89,6 +89,18 @@ body { background: #525659; color: #1f2328; display: flex; flex-direction: colum
 .pdf-page hnw-mark { position: relative; }
 .pdf-page hnw-tr { pointer-events: none; }
 
+/* 视觉高亮改由覆盖层按 PDF 文本项几何绘制：文本层的字体近似与 scaleX 压缩
+   会让直接画在 hnw-w 上的色块相对真实字形漂移（尤其行内靠后的词）。 */
+.pdf-page .hnw-pdf-overlay { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.pdf-page .hnw-pdf-overlay > div { position: absolute; border-radius: 2px; }
+.pdf-page .textLayer hnw-w {
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  text-decoration: none !important;
+  outline: none !important;
+}
+
 .pdf-empty { display: flex; align-items: center; justify-content: center; min-height: 60vh; }
 .pdf-empty[hidden] { display: none; }
 .pdf-empty-card {

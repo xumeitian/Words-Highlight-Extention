@@ -121,6 +121,176 @@ interface PageEntry {
   rendered: boolean;
   busy: boolean;
   cancel?: () => void;
+  /** 该页渲染时的视口缩放，供文本层几何校正使用 */
+  viewportScale?: number;
+  /** PDF 文本项宽度（PDF 单位），与 TextLayer 生成的非空 span 一一对应 */
+  textWidths?: number[];
+}
+
+/**
+ * 用 PDF 文本项的真实几何宽度校正文本层的 --scale-x。
+ *
+ * PDF.js 在 TextLayer.render() 时用 canvas 的 ctx.measureText 估算缩放；当同一字族在
+ * canvas 与 CSS 元素上被浏览器解析成不同字体（Windows 上的 sans-serif 常见），或字体
+ * 异步加载完成后才生效，文本层宽度就与 canvas 上的字形不符，生词高亮会逐字漂移。
+ * 这里改用与 canvas 字形同源的 PDF 文本项宽度反推缩放，与字体解析彻底解耦。
+ */
+function calibrateTextLayer(p: PageEntry): void {
+  const scale = p.viewportScale;
+  const widths = p.textWidths;
+  if (!scale || !widths?.length) return;
+  const spans = [...p.layer.children].filter((el): el is HTMLSpanElement => el.tagName === 'SPAN');
+  const minFont = parseFloat(p.layer.style.getPropertyValue('--min-font-size')) || 1;
+  const n = Math.min(spans.length, widths.length);
+  for (let i = 0; i < n; i++) {
+    const sp = spans[i];
+    const width = widths[i];
+    if (!sp || typeof width !== 'number' || !(width > 0) || sp.style.getPropertyValue('--rotate')) continue;
+    // offsetWidth 是布局宽度，不含 transform，恰好对应 PDF.js 缩放公式里的文本宽度
+    const layoutWidth = sp.offsetWidth;
+    if (!layoutWidth) continue;
+    const desired = (width * scale * minFont) / layoutWidth;
+    const current = parseFloat(sp.style.getPropertyValue('--scale-x')) || 1;
+    if (Math.abs(desired / current - 1) > 0.004) sp.style.setProperty('--scale-x', String(desired));
+  }
+}
+
+/**
+ * 按 PDF 文本项的真实几何绘制高亮覆盖层。
+ * 文本层用近似字体 + scaleX 压缩来贴近字形，行内靠后的词会累积偏差；这里把词映射回
+ * 文本项的真实宽度上，并按字形高度收紧色块，使高亮与 canvas 上的字精确对齐。
+ * 文本层里的 hnw-w 仍保留，用于悬停查词、熟词/生词本等交互。
+ */
+interface InkCache { w: number; h: number; data: Uint8ClampedArray }
+const inkCache = new WeakMap<HTMLCanvasElement, InkCache>();
+/** 读取已渲染画布的像素（按画布尺寸缓存），用于把色块边界吸附到真实字形墨迹 */
+function canvasInk(canvas: HTMLCanvasElement): InkCache | null {
+  const cached = inkCache.get(canvas);
+  if (cached && cached.w === canvas.width && cached.h === canvas.height) return cached;
+  try {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const entry: InkCache = { w: canvas.width, h: canvas.height, data: img.data };
+    inkCache.set(canvas, entry);
+    return entry;
+  } catch { return null; }
+}
+
+let overlaySeq = 0;
+let measureCanvas: HTMLCanvasElement | null = null;
+async function refreshPdfOverlay(): Promise<void> {
+  const seq = ++overlaySeq;
+  const settings = await getSettings();
+  if (seq !== overlaySeq) return;
+  measureCanvas ??= document.createElement('canvas');
+  const ctx = measureCanvas.getContext('2d');
+  if (!ctx) return;
+  for (const p of pages) {
+    if (!p.rendered || !p.viewportScale || !p.textWidths) continue;
+    let ov = p.holder.querySelector<HTMLDivElement>('.hnw-pdf-overlay');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.className = 'hnw-pdf-overlay';
+      p.holder.appendChild(ov);
+    }
+    const spans = [...p.layer.children].filter((el): el is HTMLSpanElement => el.tagName === 'SPAN');
+    const holderRect = p.holder.getBoundingClientRect();
+    const ink = canvasInk(p.canvas);
+    const dpr = p.canvas.width / (parseFloat(p.canvas.style.width) || 1);
+    const frag = document.createDocumentFragment();
+    for (const mark of p.layer.querySelectorAll('hnw-mark')) {
+      const word = mark.querySelector('hnw-w');
+      if (!word) continue;
+      const span = word.closest('.textLayer span') as HTMLSpanElement | null;
+      if (!span || span.style.getPropertyValue('--rotate')) continue;
+      const idx = spans.indexOf(span);
+      const itemWidth = p.textWidths[idx];
+      if (idx < 0 || typeof itemWidth !== 'number' || !(itemWidth > 0)) continue;
+      // 词在 span 原始文本中的字符区间
+      const walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+      let off = 0, start = -1, end = -1, node: Node | null;
+      while ((node = walker.nextNode())) {
+        const text = node.nodeValue ?? '';
+        if (word.contains(node)) { start = off; end = off + text.length; break; }
+        off += text.length;
+      }
+      if (start < 0) continue;
+      const cs = getComputedStyle(span);
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const chars = [...(span.textContent ?? '')];
+      let total = 0;
+      const cw = chars.map((c) => { const v = ctx.measureText(c).width; total += v; return v; });
+      if (!total) continue;
+      let before = 0, upto = 0;
+      for (let i = 0; i < Math.min(start, cw.length); i++) before += cw[i] ?? 0;
+      for (let i = 0; i < Math.min(end, cw.length); i++) upto += cw[i] ?? 0;
+      const lineWidth = itemWidth * p.viewportScale;
+      const x0 = (before / total) * lineWidth;
+      const x1 = (upto / total) * lineWidth;
+      const sr = span.getBoundingClientRect();
+      const fontSize = parseFloat(cs.fontSize) || 16;
+      const spanLeft = sr.left - holderRect.left;
+      const spanTop = sr.top - holderRect.top;
+      let boxLeft = spanLeft + x0;
+      let boxRight = spanLeft + x1;
+      // 像素级校准：在预测边界附近找画布上真实字形的墨迹列，消除近似字体造成的逐字漂移
+      if (ink && dpr > 0) {
+        const y0 = Math.max(0, Math.floor((spanTop + fontSize * 0.14) * dpr));
+        const y1 = Math.min(ink.h, Math.ceil((spanTop + fontSize * 0.86) * dpr));
+        const darkCol = (x: number): boolean => {
+          for (let y = y0; y < y1; y++) {
+            const i = (y * ink.w + x) * 4;
+            const d = ink.data;
+            if ((d[i + 3] ?? 0) > 120 && (d[i] ?? 255) < 110 && (d[i + 1] ?? 255) < 110 && (d[i + 2] ?? 255) < 110) return true;
+          }
+          return false;
+        };
+        const from = Math.max(0, Math.floor(boxLeft * dpr - 9 * dpr));
+        const to = Math.min(ink.w - 1, Math.ceil(boxLeft * dpr + 9 * dpr));
+        const fromR = Math.min(ink.w - 1, Math.ceil(boxRight * dpr + 9 * dpr));
+        const toR = Math.max(0, Math.floor(boxRight * dpr - 9 * dpr));
+        let inkL = -1, inkR = -1;
+        for (let x = from; x <= to; x++) if (darkCol(x)) { inkL = x; break; }
+        for (let x = fromR; x >= toR; x--) if (darkCol(x)) { inkR = x; break; }
+        if (inkL >= 0 && inkR > inkL && inkR - inkL < (boxRight - boxLeft) * dpr * 1.6 + 20 * dpr) {
+          boxLeft = inkL / dpr - 0.5;
+          boxRight = inkR / dpr + 0.6;
+        }
+      }
+      const book = mark.getAttribute('data-book') ?? undefined;
+      const style = resolveMarkStyle(settings, book as Parameters<typeof resolveMarkStyle>[1]);
+      const el = document.createElement('div');
+      el.style.left = `${boxLeft}px`;
+      el.style.top = `${spanTop + fontSize * 0.14}px`;
+      el.style.width = `${Math.max(3, boxRight - boxLeft)}px`;
+      el.style.height = `${fontSize * 0.72}px`;
+      if (style.background) el.style.backgroundColor = style.background;
+      if (!style.background || style.underline !== 'none') {
+        const color = style.underlineColor || style.color || '#d97706';
+        el.style.borderBottom = `${Math.max(1.5, fontSize * 0.06)}px ${style.underline === 'wavy' ? 'dashed' : 'solid'} ${color}`;
+      }
+      frag.appendChild(el);
+    }
+    ov.replaceChildren(frag);
+  }
+}
+
+/** 高亮引擎会往文本层里插入/移除 hnw-mark；变更后重新校正并刷新覆盖层 */
+let calibrateObserver: MutationObserver | null = null;
+let calibrateTimer: ReturnType<typeof setTimeout> | undefined;
+function watchTextLayerMutations(): void {
+  if (calibrateObserver) return;
+  calibrateObserver = new MutationObserver((records) => {
+    // 覆盖层自身的更新不触发再次刷新，避免循环
+    if (records.every((r) => (r.target as Element)?.closest?.('.hnw-pdf-overlay'))) return;
+    clearTimeout(calibrateTimer);
+    calibrateTimer = setTimeout(() => {
+      for (const entry of pages) if (entry.rendered) calibrateTextLayer(entry);
+      void refreshPdfOverlay();
+    }, 60);
+  });
+  calibrateObserver.observe(pagesEl, { childList: true, subtree: true });
 }
 
 let doc: PDFDocumentProxy | null = null;
@@ -259,13 +429,30 @@ async function renderPage(p: PageEntry, myGen: number): Promise<void> {
       viewport,
       transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0],
     });
+    // 一次性取回完整 textContent：既供 TextLayer 使用，也用其几何宽度校正缩放
+    const textContent = await page.getTextContent();
+    if (myGen !== generation || cancelled) return;
     const textLayer = new TextLayer({
-      textContentSource: page.streamTextContent(),
+      textContentSource: textContent,
       container: p.layer,
       viewport,
     });
-    await Promise.all([renderTask.promise, textLayer.render()]);
-    if (myGen === generation && !cancelled) p.rendered = true;
+    // 必须先等画布渲染完成：PDF 字体由画布流程异步加载，TextLayer 若在字体就绪前
+    // 用 fallback 字体测量文本，--scale-x 与逐字宽度分布都会偏离真实字形，高亮随之漂移。
+    await renderTask.promise;
+    await document.fonts.ready;
+    await textLayer.render();
+    if (myGen === generation && !cancelled) {
+      const textItems = textContent.items as unknown as Array<{ str?: string; width?: number }>;
+      p.viewportScale = viewport.scale;
+      p.textWidths = textItems.filter((it) => typeof it.str === 'string' && it.str !== '').map((it) => it.width ?? 0);
+      p.rendered = true;
+      calibrateTextLayer(p);
+      // 嵌入字体可能异步就绪，就绪后文本的实际宽度会变，需再校正一次
+      void document.fonts.ready.then(() => {
+        if (myGen === generation && !cancelled) calibrateTextLayer(p);
+      });
+    }
   } catch (e) {
     if (!cancelled && myGen === generation) {
       console.warn('[hnw] PDF 页面渲染失败', p.num, e);
@@ -351,6 +538,7 @@ async function loadFromUrl(url: string): Promise<void> {
   }
 }
 
+watchTextLayerMutations();
 const initialSrc = new URL(location.href).searchParams.get('src');
 if (initialSrc) void loadFromUrl(initialSrc);
 else emptyEl.hidden = false;

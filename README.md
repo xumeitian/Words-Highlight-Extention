@@ -175,6 +175,7 @@ Firefox 只用于开发调试，暂不上架，加载方法见 [docs/release.md]
 | `npm run zip` | 打包上传商店用的 zip（Chrome 与 Edge 商店上传同一个） |
 | `npm run qa:shot -- --ext <产物目录> ...` | 用 Playwright 批量截图做视觉 QA，参数见 [scripts/qa/shot.mjs](./scripts/qa/shot.mjs) |
 | `node scripts/qa/pdf-viewer-smoke.mjs` | 在真实 Chromium 中安装构建产物并验证「打开 PDF → 自动接管 → 生词高亮 → 释义卡片」全链路（首次需 `npx playwright install chromium`） |
+| `node scripts/qa/pdf-align-audit.mjs` | 量化 PDF 高亮与画布字形的水平/垂直偏差；`PDF_FILE`、`FONT`、`SIZE`、`BREAK_FONT`、`SHOT` 可指定样本与截图 |
 
 多个构建并行时，用 `OUT_DIR` 隔离输出目录，例如 `OUT_DIR=/tmp/out/foo npm run build`。内置词书和词典数据由 [scripts/data](./scripts/data) 生成，步骤见架构文档的“命令与 OUT_DIR 约定”一节。
 
