@@ -177,6 +177,105 @@ function canvasInk(canvas: HTMLCanvasElement): InkCache | null {
   } catch { return null; }
 }
 
+interface InkSnap { left: number; right: number }
+interface InkRun { l: number; r: number }
+
+function lumOf(d: Uint8ClampedArray, p: number): number {
+  return 0.299 * (d[p] ?? 255) + 0.587 * (d[p + 1] ?? 255) + 0.114 * (d[p + 2] ?? 255);
+}
+
+/**
+ * 把词的预测区间吸附到画布上真实字形的墨迹范围（返回 CSS px，相对 holder）。
+ *
+ * 不能简单地向左/右各搜 ±9px 找第一列墨迹：词间空格只有 3~10px，搜索窗几乎必然先碰到
+ * 相邻词的笔画，色块就会跨过空格盖到邻词上——表现正是“高亮比单词实际宽度宽一截”。
+ * 这里改为按像素结构定位目标词：
+ * 1) 在行的字带内取偏宽松的墨迹列（含抗锯齿边缘），相邻字母的灰边会把字内小空隙连起来；
+ * 2) 按列间空隙聚簇：字内空隙（小）合并，词间空格（大）切开；
+ * 3) 剥离贴在词两端的标点（句点/逗号/引号等：矮、窄、重心只在字带顶部或底部）；
+ * 4) 取与预测区间重叠最多的簇，再用严格阈值定左右边界，并用极小的呼吸边。
+ */
+function snapWordInk(ink: InkCache, dpr: number, fontSize: number, spanTop: number, predL: number, predR: number): InkSnap | null {
+  const bandTop = Math.max(0, Math.floor((spanTop + fontSize * 0.10) * dpr));
+  const bandBot = Math.min(ink.h, Math.ceil((spanTop + fontSize * 0.94) * dpr));
+  const bandH = bandBot - bandTop;
+  const em = fontSize * dpr;
+  const winL = Math.max(0, Math.floor(predL * dpr - em * 1.15));
+  const winR = Math.min(ink.w - 1, Math.ceil(predR * dpr + em * 1.15));
+  const n = winR - winL + 1;
+  if (bandH < 4 || n < 4) return null;
+  const W = ink.w;
+  const d = ink.data;
+
+  const soft = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = winL + i;
+    for (let y = bandTop; y < bandBot; y++) {
+      const p = (y * W + x) * 4;
+      if ((d[p + 3] ?? 0) > 90 && lumOf(d, p) < 190) { soft[i] = 1; break; }
+    }
+  }
+  const runs: InkRun[] = [];
+  let st = -1;
+  for (let i = 0; i <= n; i++) {
+    if (i < n && soft[i]) { if (st < 0) st = i; }
+    else if (st >= 0) { runs.push({ l: st, r: i - 1 }); st = -1; }
+  }
+  if (!runs.length) return null;
+
+  const isEdgePunct = (run: InkRun): boolean => {
+    if (run.r - run.l + 1 > em * 0.32) return false;
+    let top = -1, bot = -1;
+    for (let y = bandTop; y < bandBot; y++) {
+      for (let x = winL + run.l; x <= winL + run.r; x++) {
+        const p = (y * W + x) * 4;
+        if ((d[p + 3] ?? 0) > 120 && lumOf(d, p) < 110) { if (top < 0) top = y; bot = y; break; }
+      }
+    }
+    if (top < 0) return false;
+    const ext = (bot - top + 1) / bandH;
+    const mid = ((top + bot) / 2 - bandTop) / bandH;
+    return ext < 0.3 && (mid < 0.28 || mid > 0.68);
+  };
+
+  const gapMax = Math.max(1, Math.floor(em * 0.18));
+  const clusters: Array<{ l: number; r: number; blocks: InkRun[] }> = [];
+  for (const run of runs) {
+    const last = clusters[clusters.length - 1];
+    if (last && run.l - last.r - 1 <= gapMax) { last.r = run.r; last.blocks.push(run); }
+    else clusters.push({ l: run.l, r: run.r, blocks: [run] });
+  }
+  for (const c of clusters) {
+    while (c.blocks.length > 1 && isEdgePunct(c.blocks[0]!)) { c.blocks.shift(); c.l = c.blocks[0]!.l; }
+    while (c.blocks.length > 1 && isEdgePunct(c.blocks[c.blocks.length - 1]!)) { c.blocks.pop(); c.r = c.blocks[c.blocks.length - 1]!.r; }
+  }
+
+  const p0 = predL * dpr - winL;
+  const p1 = predR * dpr - winL;
+  let best = clusters[0]!;
+  let bestScore = -Infinity;
+  for (const c of clusters) {
+    const overlap = Math.max(0, Math.min(c.r, p1) - Math.max(c.l, p0));
+    const dist = Math.abs((c.l + c.r) / 2 - (p0 + p1) / 2);
+    const score = overlap * 4 - dist;
+    if (score > bestScore) { bestScore = score; best = c; }
+  }
+
+  const coreCol = (x: number): boolean => {
+    for (let y = bandTop; y < bandBot; y++) {
+      const p = (y * W + x) * 4;
+      if ((d[p + 3] ?? 0) > 120 && lumOf(d, p) < 110) return true;
+    }
+    return false;
+  };
+  let cL = -1, cR = -1;
+  for (let x = winL + best.l; x <= winL + best.r; x++) if (coreCol(x)) { cL = x; break; }
+  for (let x = winL + best.r; x >= winL + best.l; x--) if (coreCol(x)) { cR = x; break; }
+  if (cL < 0 || cR < cL) return null;
+  // 只留极小的呼吸边（合计 0.2px），避免色块比字形显宽
+  return { left: cL / dpr - 0.1, right: (cR + 1) / dpr + 0.1 };
+}
+
 let overlaySeq = 0;
 let measureCanvas: HTMLCanvasElement | null = null;
 async function refreshPdfOverlay(): Promise<void> {
@@ -234,29 +333,10 @@ async function refreshPdfOverlay(): Promise<void> {
       const spanTop = sr.top - holderRect.top;
       let boxLeft = spanLeft + x0;
       let boxRight = spanLeft + x1;
-      // 像素级校准：在预测边界附近找画布上真实字形的墨迹列，消除近似字体造成的逐字漂移
+      // 像素级校准：把预测区间吸附到画布上该词真实字形的墨迹范围，消除近似字体造成的逐字漂移
       if (ink && dpr > 0) {
-        const y0 = Math.max(0, Math.floor((spanTop + fontSize * 0.14) * dpr));
-        const y1 = Math.min(ink.h, Math.ceil((spanTop + fontSize * 0.86) * dpr));
-        const darkCol = (x: number): boolean => {
-          for (let y = y0; y < y1; y++) {
-            const i = (y * ink.w + x) * 4;
-            const d = ink.data;
-            if ((d[i + 3] ?? 0) > 120 && (d[i] ?? 255) < 110 && (d[i + 1] ?? 255) < 110 && (d[i + 2] ?? 255) < 110) return true;
-          }
-          return false;
-        };
-        const from = Math.max(0, Math.floor(boxLeft * dpr - 9 * dpr));
-        const to = Math.min(ink.w - 1, Math.ceil(boxLeft * dpr + 9 * dpr));
-        const fromR = Math.min(ink.w - 1, Math.ceil(boxRight * dpr + 9 * dpr));
-        const toR = Math.max(0, Math.floor(boxRight * dpr - 9 * dpr));
-        let inkL = -1, inkR = -1;
-        for (let x = from; x <= to; x++) if (darkCol(x)) { inkL = x; break; }
-        for (let x = fromR; x >= toR; x--) if (darkCol(x)) { inkR = x; break; }
-        if (inkL >= 0 && inkR > inkL && inkR - inkL < (boxRight - boxLeft) * dpr * 1.6 + 20 * dpr) {
-          boxLeft = inkL / dpr - 0.5;
-          boxRight = inkR / dpr + 0.6;
-        }
+        const snap = snapWordInk(ink, dpr, fontSize, spanTop, boxLeft, boxRight);
+        if (snap) { boxLeft = snap.left; boxRight = snap.right; }
       }
       const book = mark.getAttribute('data-book') ?? undefined;
       const style = resolveMarkStyle(settings, book as Parameters<typeof resolveMarkStyle>[1]);
